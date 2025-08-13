@@ -1,0 +1,146 @@
+
+services:
+  # Backend Service (FastAPI)
+  backend:
+    build:
+      context: ./backend
+    container_name: martech-backend-dev
+    env_file:
+      - ./backend/.env
+    environment:
+      - ENV=development
+      - SEED_DEV_DATA=true
+      - SEED_WITH_DEMO=true
+      - SEED_DEMO_EMAIL=tabish@example.com
+      - SEED_DEMO_PASSWORD=Tabish@123
+      - SEED_DEMO_FULL_NAME=Tabish
+      - RAZORPAY_WEBHOOK_SECRET=dev_razorpay_webhook_secret
+      - REDIS_URL=redis://redis:6379/0
+    volumes:
+      # Mount the application code for live reloading
+      - ./backend/app:/home/appuser/app
+      # Mount Alembic repo and config so new migrations are available without image rebuild
+      # main.py resolves alembic.ini from parent of app => /home/appuser/alembic.ini
+      - ./backend/alembic:/home/appuser/alembic
+      - ./backend/alembic.ini:/home/appuser/alembic.ini
+    ports:
+      - "8000:8000"
+    # Override the production CMD for development with hot-reloading
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - martech-network
+
+  # Celery Beat (Scheduler for periodic tasks)
+  beat:
+    build:
+      context: ./backend
+    container_name: martech-beat-dev
+    env_file:
+      - ./backend/.env
+    environment:
+      - ENV=development
+      - RAZORPAY_WEBHOOK_SECRET=dev_razorpay_webhook_secret
+      - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - ./backend/app:/home/appuser/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: celery -A app.core.celery_app.celery_app beat --loglevel=INFO -s /tmp/celerybeat-schedule
+    networks:
+      - martech-network
+
+  # Celery Worker (Webhook Processor)
+  worker:
+    build:
+      context: ./backend
+    container_name: martech-worker-dev
+    env_file:
+      - ./backend/.env
+    environment:
+      - ENV=development
+      - RAZORPAY_WEBHOOK_SECRET=dev_razorpay_webhook_secret
+      - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - ./backend/app:/home/appuser/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: celery -A app.core.celery_app.celery_app worker --loglevel=INFO --concurrency=2
+    networks:
+      - martech-network
+
+  # Frontend Service (Next.js)
+  frontend:
+    build:
+      context: ./frontend
+    container_name: martech-frontend-dev
+    env_file:
+      - ./frontend/.env.local
+    user: "root"
+    volumes:
+      # Mount the source code for live reloading, excluding node_modules
+      - ./frontend:/usr/src/app:cached
+      - next_cache:/usr/src/app/.next
+      - frontend_node_modules:/usr/src/app/node_modules
+    ports:
+      - "3000:3000"
+    # Override the production CMD for development with hot-reloading
+    command: npm run dev
+    depends_on:
+      - backend
+    networks:
+      - martech-network
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: martech-postgres-dev
+    env_file:
+      - ./.env
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - martech-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U martech_user -d martechengine_dev"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # Redis Cache & Message Broker
+  redis:
+    image: redis:7-alpine
+    container_name: martech-redis-dev
+    ports:
+      - "6379:6379"
+    networks:
+      - martech-network
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  next_cache:
+  frontend_node_modules:
+
+networks:
+  martech-network:
+    driver: bridge

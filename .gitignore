@@ -1,0 +1,29 @@
+# Node and build artifacts
+node_modules/
+.next/
+.turbo/
+dist/
+build/
+coverage/
+.cache/
+# Python caches
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+# IDE
+.vscode/
+.idea/
+# Docs and rules (per request)
+docs/
+rule.md
+# Secrets
+.env
+.env.*
+backend/.env
+backend/.env.*
+frontend/.env.local
+frontend/.env.*
+*.pem
+*.key
+*.crt
+secrets.*
